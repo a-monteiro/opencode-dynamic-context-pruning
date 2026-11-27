@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import type { PluginConfig } from "../lib/config"
+import { defaultConfig, type PluginConfig } from "../lib/config"
 import { Logger } from "../lib/logger"
 import { createSessionState, syncToolCache, type WithParts } from "../lib/state"
 import { deduplicate } from "../lib/strategies/deduplication"
@@ -89,6 +89,79 @@ test("Code Mode honors protected tool names as well as file paths", () => {
         ),
         true,
     )
+})
+
+test("compress defaults do not protect task or subagent outputs", async () => {
+    const protectedTools = defaultConfig.compress.protectedTools
+    assert.deepEqual(protectedTools, ["skill", "todowrite", "todoread"])
+
+    const state = createSessionState()
+    const messages = ["task", "subagent"].map((tool) => ({
+        info: { id: `${tool}-call`, role: "assistant", time: { created: 1 } },
+        parts: [
+            {
+                type: "tool",
+                tool,
+                callID: `${tool}-call`,
+                state: { status: "completed", input: {}, output: `${tool} output` },
+            },
+        ],
+    })) as unknown as WithParts[]
+    const context = buildSearchContext(state, messages)
+    const start = { kind: "message" as const, rawIndex: 0, messageId: "task-call" }
+    const end = { kind: "message" as const, rawIndex: 1, messageId: "subagent-call" }
+    const selection = resolveSelection(context, start, end)
+
+    const summary = await appendProtectedTools(
+        {},
+        state,
+        false,
+        "SUMMARY",
+        selection,
+        context,
+        protectedTools,
+    )
+
+    assert.equal(summary, "SUMMARY")
+
+    const optedIn = await appendProtectedTools({}, state, false, "SUMMARY", selection, context, [
+        "task",
+    ])
+    assert.match(optedIn, /### Tool: task\ntask output/)
+})
+
+test("protected tool outputs are appended at most once", async () => {
+    const state = createSessionState()
+    const outputs = ["REPEATED BODY", "REPEATED BODY", "DISTINCT BODY"]
+    const messages = outputs.map((output, index) => ({
+        info: { id: `message-${index}`, role: "assistant", time: { created: 1 } },
+        parts: [
+            {
+                type: "tool",
+                tool: "skill",
+                callID: `call-${index}`,
+                state: { status: "completed", input: {}, output },
+            },
+        ],
+    })) as unknown as WithParts[]
+    const context = buildSearchContext(state, messages)
+    const start = { kind: "message" as const, rawIndex: 0, messageId: "message-0" }
+    const end = { kind: "message" as const, rawIndex: 2, messageId: "message-2" }
+    const selection = resolveSelection(context, start, end)
+
+    const repeatedSection = "\n### Tool: skill\nREPEATED BODY"
+    const existing = `SUMMARY${repeatedSection}`
+    const merged = await appendProtectedTools({}, state, false, existing, selection, context, [
+        "skill",
+    ])
+    assert.equal(merged.match(/### Tool: skill\nREPEATED BODY/g)?.length, 1)
+    assert.equal(merged.match(/### Tool: skill\nDISTINCT BODY/g)?.length, 1)
+
+    const fresh = await appendProtectedTools({}, state, false, "SUMMARY", selection, context, [
+        "skill",
+    ])
+    assert.equal(fresh.match(/### Tool: skill\nREPEATED BODY/g)?.length, 1)
+    assert.equal(fresh.match(/### Tool: skill\nDISTINCT BODY/g)?.length, 1)
 })
 
 test("subagent expansion preserves both host wrapper formats", () => {

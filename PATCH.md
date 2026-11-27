@@ -153,6 +153,21 @@ anchors, does not expose message refs, and does not consume a pending `/dcp comp
 trigger. `tests/parity.test.ts` checks that `generate` renders history and system
 exactly like `context`.
 
+## Compress summaries stop carrying subagent output or duplicates
+
+`compress.protectedTools` defaults no longer include `task`. The V2 adapter expands
+`task` to `subagent` for every protected-tool list, so the default also stopped
+protecting subagent results and new summaries no longer carry them. `skill`,
+`todowrite` and `todoread` remain protected, and listing `task` or `subagent`
+explicitly still opts in. Commands, deduplication and error purging keep the full
+default list unchanged.
+
+`appendProtectedTools` also skips a protected output whose rendered
+`### Tool: <name>` section already occurs in the incoming summary, or that was
+already appended in the same call. Repeated skill bodies and identical todo
+outputs therefore appear once instead of growing the summary on every compression.
+Distinct outputs are unchanged, and stored summaries render exactly as before.
+
 ## Checks
 
 Run from the vendored copy in the dotfiles repo:

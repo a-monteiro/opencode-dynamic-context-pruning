@@ -114,6 +114,7 @@ export async function appendProtectedTools(
     protectedFilePatterns: string[] = [],
 ): Promise<string> {
     const protectedOutputs: string[] = []
+    const protectedOutputSections = new Set<string>()
 
     for (const messageId of selection.messageIds) {
         const existingCompressionEntry = state.prune.messages.byMessageId.get(messageId)
@@ -187,7 +188,12 @@ export async function appendProtectedTools(
                     }
 
                     if (output) {
-                        protectedOutputs.push(`\n### ${title}\n${output}`)
+                        const section = `\n### ${title}\n${output}`
+                        if (summary.includes(section) || protectedOutputSections.has(section)) {
+                            continue
+                        }
+                        protectedOutputSections.add(section)
+                        protectedOutputs.push(section)
                     }
                 }
             }
